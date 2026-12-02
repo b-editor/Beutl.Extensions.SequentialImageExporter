@@ -7,6 +7,7 @@ using Beutl.Graphics.Backend;
 using Beutl.Graphics.Rendering;
 using Beutl.Graphics.Shapes;
 using Beutl.Media;
+using Beutl.Media.Decoding;
 using Beutl.Models;
 using Beutl.ProjectSystem;
 using SkiaSharp;
@@ -143,7 +144,7 @@ public class ExportTests
                 Height = { Value = 16 },
                 Fill = { Value = new SolidColorBrush(colors[i]) },
             });
-            scene.AddChild(element);
+            scene.AddChild(element, ElementOverlapHandling.Auto, true);
         }
 
         // The scene draws no text, so the renderer needs no installed fonts.
@@ -155,7 +156,7 @@ public class ExportTests
         using (var output = new StagedOutput(Path.Combine(directory, "frame.png")))
         {
             var controller = new SequentialImageExporterExtension().CreateController(output.TemporaryPath);
-            using var renderer = ExportRendererFactory.Create(scene, fonts);
+            using var renderer = ExportRendererFactory.Create(scene, fonts, new DecoderRegistry(new ExtensionConfig()));
             using var progress = new Subject<MediaTime>();
             using var frames = new FrameProviderImpl(scene, rate, renderer, progress);
             using var samples = new UnusedSampleProvider();
@@ -251,6 +252,7 @@ public class ExportTests
     }
 
     // A folder in the way of the second frame stops the publication after the first frame replaced the earlier one.
+    // The earlier frame is put back, and every new frame stays in the folder the error names.
     [Test]
     public async Task StagedExport_FailedPublicationPutsBackAnEarlierExport()
     {
@@ -259,16 +261,26 @@ public class ExportTests
         using var frames = new FrameProvider(3);
         using var samples = new UnusedSampleProvider();
 
+        IOException failure;
         using (var output = new StagedOutput(Path.Combine(directory, "frame.png")))
         {
             var controller = new SequentialImageExportController(output.TemporaryPath);
             await controller.Encode(frames, samples, CancellationToken.None);
-            Assert.Catch(() => output.Commit(controller.OutputFiles, CancellationToken.None));
+            failure = Assert.Catch<IOException>(() => output.Commit(controller.OutputFiles, CancellationToken.None))!;
         }
 
+        string kept = Directory.GetDirectories(directory, ".beutl-output-*").Single();
+        Assert.That(failure.Message, Does.Contain(kept));
         Assert.That(Directory.GetFileSystemEntries(directory).Select(Path.GetFileName),
-            Is.EquivalentTo(new[] { "frame_0.png", "frame_1.png" }));
+            Is.EquivalentTo(new[] { "frame_0.png", "frame_1.png", Path.GetFileName(kept) }));
         Assert.That(File.ReadAllText(Path.Combine(directory, "frame_0.png")), Is.EqualTo("earlier export"));
+        Assert.That(Directory.GetFileSystemEntries(kept).Select(Path.GetFileName),
+            Is.EquivalentTo(new[] { "frame_0.png", "frame_1.png", "frame_2.png" }));
+        for (int i = 0; i < 3; i++)
+        {
+            using var frame = SKBitmap.Decode(Path.Combine(kept, $"frame_{i}.png"));
+            Assert.That((int)frame.GetPixel(0, 0).Red, Is.EqualTo(i * 16));
+        }
     }
 
     // What the output tab shows as the size: while frames are written, that of the files in the staging folder when
@@ -300,12 +312,21 @@ public class ExportTests
     private static long SizeOf(IEnumerable<FileInfo> files) => files.Sum(file => file.Length);
 
     // Beutl's export writes through this internal type, so the tests use the real one and fail if its contract changes.
+    // Like OutputViewModel's, it keeps the frames it cannot publish.
     private sealed class StagedOutput(string destination) : IDisposable
     {
         private static readonly Type OutputType = typeof(CoreObject).Assembly.GetType("Beutl.IO.StagedOutputFile", true)!;
-        private readonly IDisposable output = (IDisposable)Activator.CreateInstance(OutputType, destination)!;
+        private readonly IDisposable output = Create(destination);
 
         public string TemporaryPath => (string)OutputType.GetProperty(nameof(TemporaryPath))!.GetValue(output)!;
+
+        private static IDisposable Create(string destination)
+        {
+            var output = (IDisposable)Activator.CreateInstance(OutputType, destination)!;
+            OutputType.GetProperty("KeepsUnpublishedOutput", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(output, true);
+            return output;
+        }
 
         // OutputViewModel passes EncodingController.OutputFiles and reads the size from the files this returns.
         public IReadOnlyList<string> Commit(IReadOnlyList<string> files, CancellationToken cancellationToken)
