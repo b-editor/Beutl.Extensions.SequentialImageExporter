@@ -15,7 +15,6 @@ public class SequentialImageExporterExtension : ControllableEncodingExtension
         yield return ".jpg";
         yield return ".jpeg";
         yield return ".bmp";
-        yield return ".gif";
         yield return ".ico";
         yield return ".wbmp";
         yield return ".webp";

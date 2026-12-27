@@ -15,7 +15,6 @@ public class SequentialImageExportController : EncodingController
         .AsImmutableArray<KeyValuePair<string, EncodedImageFormat>>(
         [
             new(".bmp", EncodedImageFormat.Bmp),
-            new(".gif", EncodedImageFormat.Gif),
             new(".ico", EncodedImageFormat.Ico),
             new(".jpg", EncodedImageFormat.Jpeg),
             new(".jpeg", EncodedImageFormat.Jpeg),
@@ -76,20 +75,23 @@ public class SequentialImageExportController : EncodingController
         using var skPixmap = new SKPixmap(
             new(converted.Width, converted.Height, SKColorType.Bgra8888, SKAlphaType.Premul, SKColorSpace.CreateSrgb()),
             converted.Data);
+        using var resized = Resize(skPixmap, VideoSettings.DestinationSize.Value);
+        using var resizedPixmap = resized?.PeekPixels();
+        var pixmap = resizedPixmap ?? skPixmap;
 
         var data = extension switch
         {
-            ".png" => skPixmap.Encode(new SKPngEncoderOptions(
+            ".png" => pixmap.Encode(new SKPngEncoderOptions(
                 VideoSettings.PngFilterFlags.Value.ToSkiaFlags(),
                 VideoSettings.PngzLibLevel.Value)),
-            ".jpg" or ".jpeg" => skPixmap.Encode(new SKJpegEncoderOptions(
+            ".jpg" or ".jpeg" => pixmap.Encode(new SKJpegEncoderOptions(
                 (int)VideoSettings.Quality.Value,
                 VideoSettings.JpegDownsample.Value,
                 VideoSettings.JpegAlphaOption.Value)),
-            ".webp" => skPixmap.Encode(new SKWebpEncoderOptions(
+            ".webp" => pixmap.Encode(new SKWebpEncoderOptions(
                 VideoSettings.WebpCompression.Value,
                 VideoSettings.Quality.Value)),
-            _ => skPixmap.Encode(
+            _ => pixmap.Encode(
                 (SKEncodedImageFormat)ExtensionToFormat[extension],
                 (int)VideoSettings.Quality.Value)
         };
@@ -101,6 +103,28 @@ public class SequentialImageExportController : EncodingController
 
         using var stream = File.OpenWrite(filePath);
         data.SaveTo(stream);
+    }
+
+    // The frame inside the size that was chosen, with nothing around it where the aspect ratios differ. Null when the
+    // frame is written as it is: it has that size already, or the settings were saved without one.
+    private static SKBitmap? Resize(SKPixmap frame, PixelSize size)
+    {
+        if (size.Width <= 0 || size.Height <= 0 || (size.Width == frame.Width && size.Height == frame.Height))
+            return null;
+
+        float scale = Math.Min((float)size.Width / frame.Width, (float)size.Height / frame.Height);
+        float width = frame.Width * scale;
+        float height = frame.Height * scale;
+        var sampling = scale < 1
+            ? new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear)
+            : new SKSamplingOptions(SKCubicResampler.Mitchell);
+
+        var result = new SKBitmap(frame.Info.WithSize(size.Width, size.Height));
+        using var image = SKImage.FromPixels(frame);
+        using var canvas = new SKCanvas(result);
+        canvas.Clear(SKColors.Transparent);
+        canvas.DrawImage(image, SKRect.Create((size.Width - width) / 2, (size.Height - height) / 2, width, height), sampling);
+        return result;
     }
 
     public override SequentialImageExportSettings VideoSettings { get; }

@@ -29,13 +29,12 @@ public partial class SequentialImageExportSettings : VideoEncoderSettings
 
     [Browsable(false)]
     [NotAutoSerialized]
-    public new IProperty<PixelSize> DestinationSize => base.DestinationSize;
-
-    [Browsable(false)]
-    [NotAutoSerialized]
     public new IProperty<int> Bitrate => base.Bitrate;
 
     [Browsable(false)]
     [NotAutoSerialized]
     public new IProperty<int> KeyframeRate => base.KeyframeRate;
+
+    // Beutl's export panel leaves out what is not used. The images have no bit rate and no key frames.
+    public override bool IsUsed(IProperty property) => !ReferenceEquals(property, base.Bitrate) && !ReferenceEquals(property, base.KeyframeRate);
 }

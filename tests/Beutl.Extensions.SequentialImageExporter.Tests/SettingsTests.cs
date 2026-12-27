@@ -88,13 +88,34 @@ public class SettingsTests
         Assert.That(changed, Is.EqualTo(nameof(settings.Quality)));
     }
 
+    // Beutl's export queue hands the settings from the panel to the export as JSON.
+    [Test]
+    public void ChosenSize_SurvivesTheCopyThroughJson()
+    {
+        var chosen = new SequentialImageExportSettings { DestinationSize = { Value = new PixelSize(1280, 720) } };
+        var copy = new SequentialImageExportSettings();
+
+        EncoderSettingsJson.Populate(copy, EncoderSettingsJson.Serialize(chosen)!);
+
+        Assert.That(copy.DestinationSize.Value, Is.EqualTo(new PixelSize(1280, 720)));
+    }
+
+    // The export panel shows the shared settings that the encoder uses.
+    [Test]
+    public void IsUsed_LeavesOutBitRateAndKeyFrames()
+    {
+        VideoEncoderSettings video = new SequentialImageExportSettings();
+
+        Assert.That(new[] { video.IsUsed(video.Bitrate), video.IsUsed(video.KeyframeRate) }, Is.All.False);
+        Assert.That(new[] { video.IsUsed(video.DestinationSize), video.IsUsed(video.FrameRate) }, Is.All.True);
+    }
+
     [Test]
     public void InheritedUnusedSettings_StayHiddenAndAreNotWritten()
     {
         VideoEncoderSettings video = new SequentialImageExportSettings();
         AudioEncoderSettings audio = new SequentialImageExportAudioSettings();
-        IProperty[] hidden = [video.DestinationSize, video.Bitrate, video.KeyframeRate,
-            audio.Bitrate, audio.SampleRate, audio.Channels];
+        IProperty[] hidden = [video.Bitrate, video.KeyframeRate, audio.Bitrate, audio.SampleRate, audio.Channels];
 
         foreach (var property in hidden)
         {
@@ -105,7 +126,7 @@ public class SettingsTests
 
         var videoJson = EncoderSettingsJson.Serialize(video)!;
         var audioJson = EncoderSettingsJson.Serialize(audio)!;
-        Assert.That(new[] { "DestinationSize", "Bitrate", "KeyframeRate" }.Any(videoJson.ContainsKey), Is.False);
+        Assert.That(new[] { "Bitrate", "KeyframeRate" }.Any(videoJson.ContainsKey), Is.False);
         Assert.That(new[] { "Bitrate", "SampleRate", "Channels" }.Any(audioJson.ContainsKey), Is.False);
     }
 }

@@ -68,6 +68,38 @@ public class ExportTests
         Assert.That(controller.IsAudioEnabled, Is.False);
     }
 
+    // The source is 16 by 8. A size of another aspect ratio leaves rows with nothing in them above and below it.
+    [TestCase(8, 4, 0)]
+    [TestCase(32, 16, 0)]
+    [TestCase(8, 8, 2)]
+    public async Task Encode_WritesTheChosenSize(int width, int height, int emptyRows)
+    {
+        var controller = new SequentialImageExportController(Path.Combine(directory, "frame.png"));
+        controller.VideoSettings.DestinationSize.Value = new PixelSize(width, height);
+        using var frames = new FrameProvider(2);
+        using var samples = new UnusedSampleProvider();
+
+        await controller.Encode(frames, samples, CancellationToken.None);
+
+        using var decoded = SKBitmap.Decode(Path.Combine(directory, "frame_1.png"));
+        Assert.That((decoded.Width, decoded.Height), Is.EqualTo((width, height)));
+        var center = decoded.GetPixel(width / 2, height / 2);
+        Assert.That((center.Red, center.Green, center.Blue, center.Alpha), Is.EqualTo(((byte)16, (byte)64, (byte)128, (byte)255)));
+        for (int y = 0; y < height; y++)
+        {
+            bool isEmpty = y < emptyRows || y >= height - emptyRows;
+            Assert.That(decoded.GetPixel(width / 2, y).Alpha, Is.EqualTo(isEmpty ? 0 : 255), $"row {y}");
+        }
+    }
+
+    // Beutl's export panel picks the encoder by the ending of the name, ahead of FFmpeg, and Skia writes no GIF.
+    [TestCase("frame.png", true)]
+    [TestCase("frame.gif", false)]
+    public void IsSupported_LeavesGifToFFmpeg(string file, bool supported)
+    {
+        Assert.That(new SequentialImageExporterExtension().IsSupported(file), Is.EqualTo(supported));
+    }
+
     [Test]
     public async Task Encode_PrematureEndDoesNotReportSuccess()
     {
