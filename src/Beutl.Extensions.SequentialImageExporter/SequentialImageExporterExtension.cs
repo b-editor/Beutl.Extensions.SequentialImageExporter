@@ -14,15 +14,7 @@ public class SequentialImageExporterExtension : ControllableEncodingExtension
         yield return ".png";
         yield return ".jpg";
         yield return ".jpeg";
-        yield return ".bmp";
-        yield return ".ico";
-        yield return ".wbmp";
         yield return ".webp";
-        yield return ".pkm";
-        yield return ".ktx";
-        yield return ".astc";
-        yield return ".dng";
-        yield return ".heif";
     }
 
     public override EncodingController CreateController(string file)

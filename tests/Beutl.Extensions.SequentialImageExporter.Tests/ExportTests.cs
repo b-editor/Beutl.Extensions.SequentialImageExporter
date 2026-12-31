@@ -35,6 +35,10 @@ public class ExportTests
     [TestCase(".jpg")]
     [TestCase(".jpeg")]
     [TestCase(".webp")]
+    [TestCase(".PNG")]
+    [TestCase(".Jpg")]
+    [TestCase(".JPEG")]
+    [TestCase(".WebP")]
     public async Task Encode_PreservesFrameOrderAndZeroPaddedNames(string extension)
     {
         var controller = (SequentialImageExportController)new SequentialImageExporterExtension()
@@ -55,7 +59,7 @@ public class ExportTests
             Assert.That(decoded, Is.Not.Null);
             Assert.That((decoded.Width, decoded.Height), Is.EqualTo((16, 8)));
             var color = decoded.GetPixel(0, 0);
-            int tolerance = extension is ".jpg" or ".jpeg" ? 2 : 0;
+            int tolerance = extension.ToLowerInvariant() is ".jpg" or ".jpeg" ? 2 : 0;
             Assert.That((int)color.Red, Is.EqualTo(i * 16).Within(tolerance));
             Assert.That((int)color.Green, Is.EqualTo(64).Within(tolerance));
             Assert.That((int)color.Blue, Is.EqualTo(128).Within(tolerance));
@@ -90,6 +94,13 @@ public class ExportTests
             bool isEmpty = y < emptyRows || y >= height - emptyRows;
             Assert.That(decoded.GetPixel(width / 2, y).Alpha, Is.EqualTo(isEmpty ? 0 : 255), $"row {y}");
         }
+    }
+
+    [Test]
+    public void SupportExtensions_OnlyOffersFormatsTheEncoderCanWrite()
+    {
+        Assert.That(new SequentialImageExporterExtension().SupportExtensions(),
+            Is.EquivalentTo(new[] { ".png", ".jpg", ".jpeg", ".webp" }));
     }
 
     // Beutl's export panel picks the encoder by the ending of the name, ahead of FFmpeg, and Skia writes no GIF.

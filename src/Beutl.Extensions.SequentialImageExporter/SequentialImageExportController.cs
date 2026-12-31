@@ -1,5 +1,3 @@
-using System.Collections.Frozen;
-using System.Runtime.InteropServices;
 using Beutl.Extensibility;
 using Beutl.Graphics;
 using Beutl.Media;
@@ -11,23 +9,6 @@ namespace Beutl.Extensions.SequentialImageExporter;
 
 public class SequentialImageExportController : EncodingController
 {
-    private static readonly FrozenDictionary<string, EncodedImageFormat> ExtensionToFormat = ImmutableCollectionsMarshal
-        .AsImmutableArray<KeyValuePair<string, EncodedImageFormat>>(
-        [
-            new(".bmp", EncodedImageFormat.Bmp),
-            new(".ico", EncodedImageFormat.Ico),
-            new(".jpg", EncodedImageFormat.Jpeg),
-            new(".jpeg", EncodedImageFormat.Jpeg),
-            new(".png", EncodedImageFormat.Png),
-            new(".wbmp", EncodedImageFormat.Wbmp),
-            new(".webp", EncodedImageFormat.Webp),
-            new(".pkm", EncodedImageFormat.Pkm),
-            new(".ktx", EncodedImageFormat.Ktx),
-            new(".astc", EncodedImageFormat.Astc),
-            new(".dng", EncodedImageFormat.Dng),
-            new(".heif", EncodedImageFormat.Heif)
-        ]).ToFrozenDictionary();
-
     private readonly List<string> outputFiles = [];
 
     public SequentialImageExportController(string outputFile) : base(outputFile)
@@ -53,6 +34,7 @@ public class SequentialImageExportController : EncodingController
         if (string.IsNullOrEmpty(fileNameWithoutExtension) || string.IsNullOrEmpty(extension))
             throw new ArgumentException("Output file must have a valid name and extension.");
 
+        var encoderExtension = extension.ToLowerInvariant();
         var digits = (int)Math.Log10(frameProvider.FrameCount) + 1;
 
         for (long i = 0; i < frameProvider.FrameCount; i++)
@@ -64,7 +46,7 @@ public class SequentialImageExportController : EncodingController
 
             using var frame = await frameProvider.ReadNextFrame().ConfigureAwait(false)
                 ?? throw new InvalidOperationException("The frame provider ended before its frame count.");
-            await Task.Run(() => Save(frame, filePath, extension), cancellationToken);
+            await Task.Run(() => Save(frame, filePath, encoderExtension), cancellationToken);
             outputFiles.Add(filePath);
         }
     }
@@ -91,9 +73,7 @@ public class SequentialImageExportController : EncodingController
             ".webp" => pixmap.Encode(new SKWebpEncoderOptions(
                 VideoSettings.WebpCompression.Value,
                 VideoSettings.Quality.Value)),
-            _ => pixmap.Encode(
-                (SKEncodedImageFormat)ExtensionToFormat[extension],
-                (int)VideoSettings.Quality.Value)
+            _ => throw new NotSupportedException($"Unsupported image extension: {extension}")
         };
 
         if (data == null)
